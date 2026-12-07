@@ -1,5 +1,3 @@
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 // Keep compatibility with the project's Flutter 3.47 Android baseline.
 // ignore: deprecated_member_use
@@ -46,9 +44,6 @@ Future<void> _start() async {
         );
         await FirebaseAuth.instance.useAuthEmulator(host, 9099);
         FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
-        await FirebaseStorage.instance.useStorageEmulator(host, 9199);
-        FirebaseFunctions.instanceFor(region: 'asia-east1')
-            .useFunctionsEmulator(host, 5001);
       } else {
         FirebaseMessaging.onBackgroundMessage(_backgroundMessage);
       }

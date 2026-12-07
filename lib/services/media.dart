@@ -3,13 +3,22 @@ import 'dart:typed_data';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/app_theme.dart';
 
 String newId() =>
     '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_${List.generate(4, (_) => Random.secure().nextInt(1 << 30).toRadixString(36)).join()}';
+
+/// Firebase Spark plan has no Cloud Storage bucket, so images are stored as
+/// compressed blobs in the Firestore `media` collection. The logical path
+/// (`items/{uid}/{itemId}/{file}.jpg`) is kept and mapped to a document id.
+const maxImageBytes = 700 * 1024;
+String mediaDocId(String path) => path.replaceAll('/', '~');
+DocumentReference<Map<String, dynamic>> mediaRef(String path) =>
+    FirebaseFirestore.instance.collection('media').doc(mediaDocId(path));
 
 class MediaSelection {
   MediaSelection([List<String> paths = const []]) : paths = [...paths];
@@ -19,9 +28,15 @@ class MediaSelection {
     while (pending.isNotEmpty) {
       final f = pending.first,
           path = '$prefix/${newId()}.${f.mime == 'image/png' ? 'png' : 'jpg'}';
-      await FirebaseStorage.instance
-          .ref(path)
-          .putData(f.bytes, SettableMetadata(contentType: f.mime));
+      final parts = path.split('/');
+      await mediaRef(path).set({
+        'kind': parts[0],
+        'ownerId': FirebaseAuth.instance.currentUser!.uid,
+        'parentId': parts[2],
+        'mime': f.mime,
+        'data': Blob(f.bytes),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
       paths.add(path);
       pending.removeAt(0);
     }
@@ -56,9 +71,9 @@ class _MediaPickerState extends State<MediaPicker> {
     try {
       final file = await ImagePicker().pickImage(
         source: source,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 82,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 70,
       );
       if (file == null) {
         return;
@@ -75,8 +90,8 @@ class _MediaPickerState extends State<MediaPicker> {
               bytes[0] == 255 &&
               bytes[1] == 216 &&
               bytes[2] == 255;
-      if ((!png && !jpeg) || bytes.length >= 5 * 1024 * 1024) {
-        throw ArgumentError('5MB-аас бага JPG/PNG зураг сонгоно уу.');
+      if ((!png && !jpeg) || bytes.length >= maxImageBytes) {
+        throw ArgumentError('700KB-аас бага JPG/PNG зураг сонгоно уу.');
       }
       if (mounted) {
         setState(
@@ -213,7 +228,9 @@ class StorageImage extends StatefulWidget {
 class _StorageImageState extends State<StorageImage> {
   late Future<Uint8List?> _data;
   void _load() {
-    _data = FirebaseStorage.instance.ref(widget.path).getData(5 * 1024 * 1024);
+    _data = mediaRef(widget.path)
+        .get()
+        .then((s) => (s.data()?['data'] as Blob?)?.bytes);
   }
 
   @override

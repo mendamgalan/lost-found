@@ -1,6 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/ui.dart';
@@ -468,12 +470,7 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
             'from': _from,
             'to': _to,
           }),
-          bytes = await FirebaseStorage.instance
-              .ref(r['path'] as String)
-              .getData(30 * 1024 * 1024);
-      if (bytes == null) {
-        throw StateError('Тайлан хоосон.');
-      }
+          bytes = Uint8List.fromList(utf8.encode(r['csv'] as String));
       await SharePlus.instance.share(
         ShareParams(
           files: [

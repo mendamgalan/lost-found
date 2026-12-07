@@ -40,6 +40,7 @@ class _CreateItemPageState extends State<CreateItemPage> {
   bool _saved = false;
   String? _error;
 
+  late final _media = MediaSelection(widget.item?.imagePaths ?? []);
   late final _id = widget.item?.id ?? newId();
   late String _initialDraft;
   String get _signature => jsonEncode([
@@ -51,6 +52,8 @@ class _CreateItemPageState extends State<CreateItemPage> {
     _category,
     _district,
     _date.toIso8601String(),
+    _media.paths,
+    _media.pending.map((v) => identityHashCode(v.bytes)).toList(),
   ]);
   bool get _hasChanges => _signature != _initialDraft;
 
@@ -142,6 +145,8 @@ class _CreateItemPageState extends State<CreateItemPage> {
       _error = null;
     });
     try {
+      final uid = FirebaseAuth.instance.currentUser!.uid;
+      final images = await _media.upload('items/$uid/$_id');
       if (widget.item != null) {
         await Api.shared.run('updateItem', {
           'id': _id,
@@ -154,6 +159,7 @@ class _CreateItemPageState extends State<CreateItemPage> {
           'secretDetail': _secret.text,
           'eventDate':
               '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}',
+          'imagePaths': images,
         });
       } else {
         await _repository.createItem(
@@ -166,7 +172,7 @@ class _CreateItemPageState extends State<CreateItemPage> {
           district: _district!,
           placeName: _place.text,
           secretDetail: _secret.text,
-          imagePaths: const [],
+          imagePaths: images,
         );
       }
       if (!mounted) {
@@ -298,7 +304,7 @@ class _CreateItemPageState extends State<CreateItemPage> {
                         ),
                         const SizedBox(height: 24),
                         const InfoBanner(
-                          text: 'Эд зүйлийн мэдээллээ үнэн зөв, тодорхой оруулна уу. Нууц шинжээ зөвхөн тусгай талбарт бичээрэй.',
+                          text: '5 хүртэл JPG/PNG зураг нэмж болно. Нууц шинжээ зөвхөн тусгай талбарт бичээрэй.',
                           icon: Icons.info_outline,
                         ),
                         const SizedBox(height: 24),
@@ -399,6 +405,11 @@ class _CreateItemPageState extends State<CreateItemPage> {
                           1000,
                           lines: 3,
                           helper: 'Бусдад харагдахгүй. Жишээ: доторх зүйл эсвэл далд тэмдэг.',
+                        ),
+                        MediaPicker(
+                          selection: _media,
+                          enabled: !_saving,
+                          onChanged: _onEdit,
                         ),
                         const SizedBox(height: 20),
                         if (_error != null)

@@ -1,4 +1,40 @@
-# Оллоо — Lost & Found Mobile 1.1
+# Оллоо — Lost & Found Mobile 1.2 (Firebase Spark / үнэгүй хувилбар)
+
+## Firebase Spark (үнэгүй) төлөвлөгөөнд ажиллах
+
+`spark-free-version` салбар нь Firebase-ийн **үнэгүй Spark plan** дээр бүрэн ажиллана. Spark дээр Cloud Functions болон Cloud Storage bucket ашиглах боломжгүй тул:
+
+| Өмнө (Blaze) | Одоо (Spark) |
+|---|---|
+| `api` Cloud Function-ээр бүх үйлдэл | `lib/services/backend.dart` — бизнесийн логик утсан дээр ажиллаж Firestore руу шууд бичнэ |
+| Хамгаалалт серверт | `firestore.rules` — эрх, талбар, төлөвийн шилжилтийг шалгана |
+| Зураг Cloud Storage-д | Зураг шахагдаж (≤700KB) Firestore-ийн `media` коллекцид хадгалагдана |
+| CSV тайлан Storage-д | CSV утсан дээр үүсч шууд хуваалцана |
+| `matchNewItems` trigger | Зар хадгалахад утас өөрөө тохирлын мэдэгдэл үүсгэнэ |
+| `expireIdleItems` scheduler | "Миний зар" нээхэд 30 хоног хөдөлгөөнгүй зар дуусна |
+| FCM push (сервер илгээдэг) | Апп доторх мэдэгдэл (Мэдэгдэл таб) ажиллана; push ирэхгүй |
+
+**Firebase Console дээр хийх тохиргоо (нэг удаа):**
+
+1. Authentication → Sign-in method → **Email/Password** идэвхжүүлнэ.
+2. Firestore Database үүсгэнэ.
+3. Rules ба индексийг байршуулна (Spark дээр ажиллана, functions/storage-ийг **битгий** байршуул):
+
+```bash
+npm --prefix tools/firestore-tests ci
+npx --prefix tools/firestore-tests firebase login
+npx --prefix tools/firestore-tests firebase deploy --only firestore:rules,firestore:indexes --project lost-found-e1221
+```
+
+Эсвэл Console → Firestore → Rules дээр `firestore.rules`-ийн агуулгыг хуулж Publish дарна. Индекс дутвал апп "индекс бэлэн биш" гэж харуулна; Console-ийн алдааны логт гарах холбоосоор индексийг үүсгэнэ.
+
+4. Админ эрх: `node scripts/set-admin.cjs --project lost-found-e1221 --uid USER_UID` (service account/ADC эрх хэрэгтэй, Spark дээр ажиллана).
+
+Rules тест: `node scripts/emulator-cli.cjs emulators:exec --only firestore --project demo-lost-found "npm --prefix tools/firestore-tests test"`
+
+**APK гаргах:** `flutter build apk --release` → `build/app/outputs/flutter-apk/app-release.apk`. Release build-д `android/key.properties` + keystore хэрэгтэй (git-д оруулахгүй).
+
+---
 
 Монгол хэлтэй Flutter Android апп. Firebase Authentication, Firestore, Storage, Cloud Functions, Messaging ашиглана. `Mobile-biydaalt.pdf`-ийн FR-01–FR-47 болон GitLab вэб reference-ийн хэрэглэгч/админ урсгалыг үндэслэн өргөтгөв.
 
