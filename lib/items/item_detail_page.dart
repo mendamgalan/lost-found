@@ -24,7 +24,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   @override
   void initState() {
     super.initState();
-    _reload();
+    _data = Api.shared.run('getItem', {'id': widget.itemId});
     _role();
   }
 
@@ -38,7 +38,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   }
 
   void _reload() {
-    setState(() => _data = Api.shared.run('getItem', {'id': widget.itemId}));
+    final future = Api.shared.run('getItem', {'id': widget.itemId});
+
+    setState(() {
+      _data = future;
+    });
   }
 
   Future<void> _open(Widget page) async {
