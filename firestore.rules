@@ -1,75 +1,177 @@
 rules_version = '2';
+// Firebase Spark (free) plan rules.
+// There are no Cloud Functions on Spark, so the app writes to Firestore
+// directly (lib/services/backend.dart). These rules restrict every write to
+// the fields and state changes each role is allowed to make.
 service cloud.firestore {
-  match /databases/{database}/documents {
-    match /privateProfiles/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasAll([
-          'name', 'phone', 'email', 'consentVersion', 'consentAt', 'createdAt'])
-        && request.resource.data.keys().hasOnly([
-          'name', 'phone', 'email', 'consentVersion', 'consentAt', 'createdAt'])
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0
-        && request.resource.data.name.size() <= 80
-        && request.resource.data.phone is string
-        && request.resource.data.phone.matches('^[0-9]{8}$')
-        && request.resource.data.email == request.auth.token.email
-        && request.resource.data.consentVersion == 'mvp-v1'
-        && request.resource.data.consentAt == request.time
-        && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
-    }
-    function hasProfile() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/privateProfiles/$(request.auth.uid));
-    }
-    function text(value, maximum) {
-      return value is string && value.size() > 0
-        && value.size() <= maximum && value.matches('(?s).*[^\\s].*');
-    }
-    match /items/{id} {
-      allow read: if request.auth != null
-        && (resource.data.isHidden == false || resource.data.ownerId == request.auth.uid);
-      allow create: if hasProfile()
-        && request.resource.data.keys().hasAll([
-          'ownerId', 'type', 'title', 'category', 'description', 'eventDate',
-          'district', 'placeName', 'status', 'isHidden', 'createdAt'])
-        && request.resource.data.keys().hasOnly([
-          'ownerId', 'type', 'title', 'category', 'description', 'eventDate',
-          'district', 'placeName', 'status', 'isHidden', 'createdAt'])
-        && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.type in ['lost', 'found']
-        && text(request.resource.data.title, 120)
-        && request.resource.data.category in [
-          'Утас', 'Түрийвч', 'Түлхүүр', 'Бичиг баримт', 'Цүнх', 'Электрон төхөөрөмж', 'Бусад']
-        && text(request.resource.data.description, 2000)
-        && request.resource.data.eventDate is timestamp
-        && request.resource.data.eventDate <= request.time
-        && request.resource.data.district in [
-          'Баянгол', 'Баянзүрх', 'Сүхбаатар', 'Сонгинохайрхан',
-          'Хан-Уул', 'Чингэлтэй', 'Багануур', 'Багахангай', 'Налайх']
-        && text(request.resource.data.placeName, 200)
-        && request.resource.data.status == 'open'
-        && request.resource.data.isHidden == false
-        && request.resource.data.createdAt == request.time
-        && !exists(/databases/$(database)/documents/itemSecrets/$(id))
-        && getAfter(/databases/$(database)/documents/itemSecrets/$(id)).data.ownerId == request.auth.uid
-        && getAfter(/databases/$(database)/documents/itemSecrets/$(id)).data.createdAt == request.time;
-      allow update, delete: if false;
-    }
-    match /itemSecrets/{id} {
-      allow read: if request.auth != null && resource.data.ownerId == request.auth.uid;
-      allow create: if hasProfile()
-        && request.resource.data.keys().hasAll(['ownerId', 'secretDetail', 'createdAt'])
-        && request.resource.data.keys().hasOnly(['ownerId', 'secretDetail', 'createdAt'])
-        && request.resource.data.ownerId == request.auth.uid
-        && text(request.resource.data.secretDetail, 1000)
-        && request.resource.data.createdAt == request.time
-        && !exists(/databases/$(database)/documents/items/$(id))
-        && getAfter(/databases/$(database)/documents/items/$(id)).data.ownerId == request.auth.uid
-        && getAfter(/databases/$(database)/documents/items/$(id)).data.createdAt == request.time;
-      allow update, delete: if false;
-    }
-    match /{document=**} { allow read, write: if false; }
+ match /databases/{database}/documents {
+  function signed(){return request.auth != null;}
+  function uid(){return request.auth.uid;}
+  function admin(){return signed() && ('admin' in request.auth.token) && request.auth.token.admin == true;}
+  function path(c, id){return /databases/$(database)/documents/$(c)/$(id);}
+  function d(){return request.resource.data;}
+  function changed(){return request.resource.data.diff(resource.data).affectedKeys();}
+  function str(v, min, max){return v is string && v.size() >= min && v.size() <= max;}
+
+  match /privateProfiles/{id} {
+   allow read: if signed() && (uid() == id || admin());
+   allow create: if signed() && uid() == id
+    && d().keys().hasOnly(['name','phone','email','consentVersion','consentAt','createdAt'])
+    && d().keys().hasAll(['name','phone','email','consentVersion','consentAt','createdAt'])
+    && str(d().name, 1, 80)
+    && d().phone is string && d().phone.matches('^[0-9]{8}$')
+    && d().email == request.auth.token.email
+    && d().consentVersion == 'mvp-v1'
+    && d().consentAt == request.time && d().createdAt == request.time;
+   allow update: if signed() && uid() == id
+    && changed().hasOnly(['name','phone','updatedAt'])
+    && str(d().name, 1, 80) && d().phone.matches('^[0-9]{8}$');
+   allow delete: if false;
   }
+
+  match /items/{id} {
+   allow get: if resource == null || resource.data.isHidden == false
+    || (signed() && resource.data.ownerId == uid()) || admin();
+   allow list: if resource.data.isHidden == false
+    || (signed() && resource.data.ownerId == uid()) || admin();
+   allow create: if signed() && d().ownerId == uid()
+    && exists(path('privateProfiles', uid()))
+    && d().type in ['lost','found']
+    && d().status == 'open' && d().isHidden == false && d().isDeleted == false
+    && d().pendingCount == 0 && d().disputeCount == 0 && d().verifiedClaimId == null
+    && str(d().title, 2, 120) && str(d().description, 5, 2000)
+    && str(d().placeName, 2, 120)
+    && d().imagePaths is list && d().imagePaths.size() <= 5
+    && d().searchTokens is list && d().eventDate is timestamp;
+   allow update: if admin() || ownerUpdate() || claimantUpdate();
+   allow delete: if false;
+
+   function ownerUpdate(){
+    return signed() && resource.data.ownerId == uid()
+     && d().ownerId == uid() && d().type == resource.data.type
+     && d().createdAt == resource.data.createdAt
+     && !(resource.data.isHidden == true && d().isHidden == false)
+     && !(resource.data.isDeleted == true && d().isDeleted == false)
+     && d().status in ['open','claimed','verified','returned','expired']
+     && str(d().title, 2, 120) && str(d().description, 5, 2000)
+     && d().imagePaths is list && d().imagePaths.size() <= 5;
+   }
+   // A claimant only adjusts the counters/status of an item they hold a
+   // claim lock for (create / withdraw / dispute in the same transaction).
+   function claimantUpdate(){
+    return signed() && resource.data.ownerId != uid()
+     && changed().hasOnly(['pendingCount','status','disputeCount','updatedAt'])
+     && (d().status == resource.data.status || d().status in ['open','claimed'])
+     && getAfter(path('claimLocks', uid() + '_' + id)).data.claimantId == uid();
+   }
+  }
+
+  match /itemSecrets/{id} {
+   allow get: if signed() && (resource == null || resource.data.ownerId == uid() || admin());
+   allow list: if false;
+   allow create: if signed() && d().ownerId == uid()
+    && getAfter(path('items', id)).data.ownerId == uid()
+    && str(d().secretDetail, 3, 1000);
+   allow update: if signed() && resource.data.ownerId == uid() && d().ownerId == uid()
+    && str(d().secretDetail, 3, 1000);
+   allow delete: if false;
+  }
+
+  match /claims/{id} {
+   allow get: if signed() && (resource == null || resource.data.ownerId == uid()
+    || resource.data.claimantId == uid() || admin());
+   allow list: if signed() && (resource.data.ownerId == uid()
+    || resource.data.claimantId == uid() || admin());
+   allow create: if signed() && d().claimantId == uid() && d().status == 'pending'
+    && d().ownerId != uid()
+    && d().ownerId == getAfter(path('items', d().itemId)).data.ownerId
+    && str(d().answer, 10, 500)
+    && d().proofPaths is list && d().proofPaths.size() <= 3;
+   allow update: if admin()
+    || (signed() && resource.data.ownerId == uid()
+        && changed().hasOnly(['status','decisionReason','updatedAt','handover'])
+        && ((resource.data.status == 'pending' && d().status in ['pending','verified','rejected'])
+            || (resource.data.status == 'verified' && d().status == 'verified')))
+    || (signed() && resource.data.claimantId == uid()
+        && changed().hasOnly(['status','updatedAt'])
+        && ((resource.data.status == 'pending' && d().status == 'withdrawn')
+            || (resource.data.status == 'rejected' && d().status == 'disputed')));
+   allow delete: if false;
+  }
+
+  // Contact details are shared only after a claim is verified.
+  match /claimContacts/{id} {
+   function claim(){return get(path('claims', id)).data;}
+   allow get: if admin() || (signed() && claim().status == 'verified'
+    && (claim().ownerId == uid() || claim().claimantId == uid()));
+   allow list: if false;
+   allow create: if admin() || (signed() && d().claimantId == uid()
+    && d().keys().hasOnly(['ownerId','claimantId','claimant'])
+    && getAfter(path('claims', id)).data.claimantId == uid());
+   allow update: if admin() || (signed() && resource.data.ownerId == uid()
+    && changed().hasOnly(['owner'])
+    && getAfter(path('claims', id)).data.status == 'verified');
+   allow delete: if false;
+  }
+
+  match /claimLocks/{id} {
+   allow get: if signed() && (resource == null || resource.data.claimantId == uid() || admin());
+   allow list: if false;
+   allow create, update: if signed() && id == d().claimantId + '_' + d().itemId
+    && (admin()
+        || getAfter(path('items', d().itemId)).data.ownerId == uid()
+        || (d().claimantId == uid()
+            && (d().active == true
+                || getAfter(path('claims', d().claimId)).data.status in ['withdrawn','rejected'])));
+   allow delete: if false;
+  }
+
+  match /disputes/{id} {
+   allow get: if signed() && (resource == null || resource.data.openedBy == uid()
+    || resource.data.ownerId == uid() || admin());
+   allow list: if signed() && (resource.data.openedBy == uid()
+    || resource.data.ownerId == uid() || admin());
+   allow create: if signed() && d().openedBy == uid() && d().status == 'open'
+    && getAfter(path('claims', id)).data.claimantId == uid()
+    && getAfter(path('claims', id)).data.status == 'disputed'
+    && str(d().reason, 10, 2000);
+   allow update: if admin();
+   allow delete: if false;
+  }
+
+  match /notifications/{id} {
+   allow get: if signed() && (resource == null || resource.data.recipientId == uid());
+   allow list: if signed() && resource.data.recipientId == uid();
+   allow create: if signed() && d().actorId == uid() && d().isRead == false
+    && d().keys().hasOnly(['actorId','recipientId','type','title','body','refType','refId','isRead','createdAt'])
+    && d().recipientId is string && str(d().title, 1, 200) && str(d().body, 0, 2000);
+   allow update: if signed() && resource.data.recipientId == uid()
+    && changed().hasOnly(['isRead']);
+   allow delete: if false;
+  }
+
+  match /auditLogs/{id} {
+   allow read: if admin();
+   allow create: if signed() && d().actorId == uid();
+   allow update, delete: if false;
+  }
+
+  // Images (Spark has no Cloud Storage bucket). Doc id = storage-style path
+  // with '/' replaced by '~': {items|claims}~{uid}~{parentId}~{file}.
+  match /media/{id} {
+   allow get: if resource == null ? signed()
+    : (resource.data.kind == 'items'
+       || (signed() && (resource.data.ownerId == uid() || admin()
+           || get(path('claims', resource.data.parentId)).data.ownerId == uid())));
+   allow list: if false;
+   allow create: if signed() && d().ownerId == uid()
+    && id.matches('^(items|claims)~' + uid() + '~[A-Za-z0-9_-]+~[A-Za-z0-9_-]+[.](jpg|png)$')
+    && d().kind == id.split('~')[0] && d().parentId == id.split('~')[2]
+    && d().mime in ['image/jpeg','image/png']
+    && d().data is bytes && d().data.size() < 750 * 1024;
+   allow update, delete: if false;
+  }
+
+  match /{document=**} {allow read, write: if false;}
+ }
 }
